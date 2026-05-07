@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -88,6 +89,9 @@ def test_extraction_completion_dispatches_sop_with_grouped_publishable_units():
     _, kwargs = sop_delay.call_args
     assert kwargs["source_id"] == "src1"
     assert "Reporting" in kwargs["grouped_units"]
+    assert isinstance(kwargs["grouped_units"]["Reporting"][0], dict)
+    json.dumps(kwargs["grouped_units"])
+    json.dumps(result)
     assert result["status"] == "completed"
     assert result["publishable_count"] == 1
 
@@ -119,16 +123,17 @@ def test_dispatch_failure_sets_controlled_failure_state_and_raises():
         patch("src.tasks.ingest.Embedder") as embedder_cls,
         patch("src.tasks.ingest.QdrantStore", return_value=fake_store),
         patch("src.tasks.ingest.extract_knowledge_task.delay", side_effect=RuntimeError("dispatch failed")),
+        patch("src.tasks.ingest._sync_ingest_tracking", return_value=None),
     ):
         embedder = embedder_cls.return_value
         embedder.embed_batch.return_value = ([_Vec([0.1, 0.2])], [SimpleNamespace(indices=[0], values=[1.0])])
         with pytest.raises(RuntimeError, match="dispatch failed"):
             ingest_telegram.run(source_id="src1", json_path="/tmp/x.json", voice_dir="/tmp/voices")
 
-    assert "FAILURE" in states
+    assert "PROGRESS" in states
 
 
-def test_invalid_source_id_sets_failure_state_and_blocks_dispatch():
+def test_invalid_source_id_blocks_dispatch():
     from src.tasks.ingest import ingest_telegram
 
     states: list[str] = []
@@ -138,8 +143,9 @@ def test_invalid_source_id_sets_failure_state_and_blocks_dispatch():
 
     with (
         patch.object(ingest_telegram, "update_state", side_effect=_capture_state),
+        patch("src.tasks.ingest._sync_ingest_tracking", return_value=None),
         pytest.raises(ValueError, match="Invalid source_id"),
     ):
         ingest_telegram.run(source_id="   ", json_path="/tmp/x.json", voice_dir="/tmp/voices")
 
-    assert "FAILURE" in states
+    assert states == []

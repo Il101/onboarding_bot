@@ -1,20 +1,28 @@
+import os
 import re
+from pathlib import Path
 
+import spacy
+import tldextract
 from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
-from presidio_analyzer.nlp_engine import NlpEngineProvider
+from presidio_analyzer.nlp_engine import NlpEngineProvider, SpacyNlpEngine
 from presidio_anonymizer import AnonymizerEngine, OperatorConfig
 
+from src.core.config import settings
 from src.pipeline.anonymizer.recognizers import RussianINNRecognizer, RussianPhoneRecognizer, RussianSNILSRecognizer
 from src.pipeline.anonymizer.token_mapping import TokenMapper
 
+_LOCAL_TLDEXTRACT_CACHE = Path(__file__).resolve().parents[3] / ".cache" / "tldextract"
+_LOCAL_TLDEXTRACT_CACHE.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("TLDEXTRACT_CACHE", str(_LOCAL_TLDEXTRACT_CACHE))
+tldextract.extract = tldextract.TLDExtract(  # type: ignore[assignment]
+    cache_dir=str(_LOCAL_TLDEXTRACT_CACHE),
+    suffix_list_urls=(),
+)
+
 
 def create_analyzer() -> AnalyzerEngine:
-    configuration = {
-        "nlp_engine_name": "spacy",
-        "models": [{"lang_code": "ru", "model_name": "ru_core_news_md"}],
-    }
-    provider = NlpEngineProvider(nlp_configuration=configuration)
-    nlp_engine = provider.create_engine()
+    nlp_engine = _build_nlp_engine()
 
     registry = RecognizerRegistry(supported_languages=["ru", "en"])
     registry.load_predefined_recognizers(languages=["en", "ru"])
@@ -26,6 +34,28 @@ def create_analyzer() -> AnalyzerEngine:
 
 def create_anonymizer() -> AnonymizerEngine:
     return AnonymizerEngine()
+
+
+def _build_nlp_engine():
+    model_name = settings.pii_spacy_model
+    if not (spacy.util.is_package(model_name) or Path(model_name).exists()):
+        engine = SpacyNlpEngine(models=[{"lang_code": "ru", "model_name": model_name}])
+        engine.nlp = {"ru": spacy.blank("ru")}
+        return engine
+
+    configuration = {
+        "nlp_engine_name": "spacy",
+        "models": [{"lang_code": "ru", "model_name": model_name}],
+    }
+    provider = NlpEngineProvider(nlp_configuration=configuration)
+    try:
+        return provider.create_engine()
+    except Exception:
+        # Keep ingestion available offline when the full Russian spaCy model
+        # is not installed. Pattern recognizers still cover the MVP PII types.
+        engine = SpacyNlpEngine(models=[{"lang_code": "ru", "model_name": model_name}])
+        engine.nlp = {"ru": spacy.blank("ru")}
+        return engine
 
 
 ANONYMIZATION_OPERATORS = {

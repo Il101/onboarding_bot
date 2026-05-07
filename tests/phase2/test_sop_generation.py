@@ -1,4 +1,5 @@
 from unittest.mock import patch
+import json
 
 
 def _grouped_units():
@@ -87,3 +88,5 @@ def test_generate_sop_task_returns_markdown_artifact_and_sources():
     assert result["topics"][0]["generated"] is True
     assert result["topics"][0]["markdown"]
     assert result["topics"][0]["sources"]
+    assert isinstance(result["topics"][0]["sources"][0], dict)
+    json.dumps(result)

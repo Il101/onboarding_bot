@@ -6,8 +6,10 @@ from pydantic import BaseModel, Field
 from src.ai.rag.retriever import HybridRetriever
 from src.ai.rag.synthesizer import synthesize_answer
 from src.core.config import settings
+from src.core.logging import get_logger
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
+logger = get_logger(__name__)
 
 
 class KnowledgeQueryRequest(BaseModel):
@@ -31,7 +33,8 @@ async def query_knowledge(payload: KnowledgeQueryRequest):
             "sources": [item.model_dump() for item in result.sources],
             "fallback_used": result.fallback_used,
         }
-    except Exception:
+    except Exception as exc:
+        logger.exception("Knowledge query failed for query=%r: %s", payload.query, exc)
         return {
             "answer": "Not enough data for a reliable answer. Please review the nearest sources.",
             "confidence": 0.0,

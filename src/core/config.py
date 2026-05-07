@@ -27,10 +27,14 @@ class Settings(BaseSettings):
 
     groq_api_key: str = ""
 
-    dense_model_name: str = "intfloat/multilingual-e5-large"
-    sparse_model_name: str = "Qdrant/bm42-all-MiniLM-L6-v2-quantized"
+    dense_model_name: str = "nvidia/llama-nemotron-embed-1b-v2"
+    embedding_api_key: str = ""
+    embedding_base_url: str = "https://integrate.api.nvidia.com/v1"
+    embedding_truncate: str = "END"
+    sparse_model_name: str | None = None
 
     pii_confidence_threshold: float = 0.5
+    pii_spacy_model: str = "ru_core_news_md"
     knowledge_confidence_threshold: float = 0.7
     rag_relevance_threshold: float = 0.35
     rag_similarity_top_k: int = 8

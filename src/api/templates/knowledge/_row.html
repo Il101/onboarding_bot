@@ -54,10 +54,12 @@
                 <i class="ti ti-x"></i>
             </button>
             {% endif %}
-            <button @click="
+            <button data-fact="{{ item.fact | escape }}"
+                    data-id="{{ item.id }}"
+                    @click="
                         document.getElementById('edit-modal').classList.remove('hidden');
-                        document.getElementById('edit-fact').value = {{ item.fact | tojson }};
-                        document.getElementById('edit-item-id').value = {{ item.id }};
+                        document.getElementById('edit-fact').value = $el.dataset.fact;
+                        document.getElementById('edit-item-id').value = $el.dataset.id;
                     "
                     class="p-1.5 text-blue-600 hover:bg-blue-50 rounded"
                     title="Edit">

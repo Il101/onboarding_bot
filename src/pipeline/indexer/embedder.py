@@ -1,18 +1,41 @@
-from fastembed import SparseTextEmbedding, TextEmbedding
+from __future__ import annotations
+
+from openai import OpenAI
 
 from src.core.config import settings
+from src.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 class Embedder:
     def __init__(
         self,
-        dense_model: str = "intfloat/multilingual-e5-large",
+        dense_model: str = settings.dense_model_name,
         sparse_model: str | None = settings.sparse_model_name,
     ):
-        self._dense = TextEmbedding(model_name=dense_model)
-        self._sparse = SparseTextEmbedding(model_name=sparse_model) if sparse_model else None
+        self._dense_model = dense_model
+        self._sparse_model = sparse_model
+        self._client = OpenAI(
+            api_key=settings.embedding_api_key,
+            base_url=settings.embedding_base_url,
+        )
 
-    def embed_batch(self, texts: list[str]) -> tuple[list, list | None]:
-        dense_vectors = list(self._dense.embed(texts, batch_size=32))
-        sparse_vectors = list(self._sparse.embed(texts)) if self._sparse else None
-        return dense_vectors, sparse_vectors
+        if sparse_model:
+            logger.warning("Sparse embeddings are disabled; ignoring configured sparse model %s", sparse_model)
+
+    def embed_batch(self, texts: list[str], *, input_type: str = "passage") -> tuple[list[list[float]], None]:
+        if not texts:
+            return [], None
+
+        response = self._client.embeddings.create(
+            model=self._dense_model,
+            input=texts,
+            encoding_format="float",
+            extra_body={
+                "input_type": input_type,
+                "truncate": settings.embedding_truncate,
+            },
+        )
+        dense_vectors = [item.embedding for item in response.data]
+        return dense_vectors, None

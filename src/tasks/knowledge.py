@@ -9,6 +9,14 @@ from src.tasks.celery_app import celery_app
 logger = get_logger(__name__)
 
 
+def _dump_unit(unit) -> dict:
+    return unit.model_dump(mode="json")
+
+
+def _dump_grouped_units(grouped_units: dict[str, list]) -> dict[str, list[dict]]:
+    return {topic: [_dump_unit(unit) for unit in units] for topic, units in grouped_units.items()}
+
+
 @celery_app.task(bind=True, autoretry_for=(Exception,), max_retries=3)
 def extract_knowledge_task(
     self,
@@ -28,12 +36,37 @@ def extract_knowledge_task(
         publishable = result["publishable"]
         review_needed = result["review_needed"]
 
+        from src.api.deps import SessionLocal
+        from src.models.knowledge_item import KnowledgeItem, KnowledgeStatus
+        import json
+
+        db = SessionLocal()
+        try:
+            for unit in all_units:
+                db_item = KnowledgeItem(
+                    fact=unit.fact,
+                    topic=unit.topic,
+                    confidence=unit.confidence,
+                    source_refs=json.dumps([r.model_dump() for r in unit.source_refs]),
+                    status=KnowledgeStatus.PUBLISHED if unit in publishable else KnowledgeStatus.PENDING
+                )
+                db.add(db_item)
+                db.flush()
+                unit.db_id = db_item.id
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error("Failed to save knowledge items to DB: %s", e)
+        finally:
+            db.close()
+
         self.update_state(state="PROGRESS", meta={"stage": "grouping", "progress": 80})
         grouped = group_units_by_topic(publishable)
+        grouped_payload = _dump_grouped_units(grouped)
 
         indexed_count = index_writer(publishable)
         if grouped:
-            generate_sop_task.delay(source_id=source_id, grouped_units=grouped)
+            generate_sop_task.delay(source_id=source_id, grouped_units=grouped_payload)
 
         self.update_state(state="PROGRESS", meta={"stage": "completed", "progress": 100})
         return {
@@ -44,9 +77,9 @@ def extract_knowledge_task(
             "review_needed_count": len(review_needed),
             "indexed_count": indexed_count,
             "grouped_topics": list(grouped.keys()),
-            "grouped": grouped,
-            "publishable": publishable,
-            "review_needed": review_needed,
+            "grouped": grouped_payload,
+            "publishable": [_dump_unit(unit) for unit in publishable],
+            "review_needed": [_dump_unit(unit) for unit in review_needed],
         }
     except Exception as exc:
         logger.error("Knowledge extraction failed for source %s: %s", source_id, exc)
@@ -55,10 +88,18 @@ def extract_knowledge_task(
 
 
 @celery_app.task(bind=True, autoretry_for=(Exception,), max_retries=3)
-def generate_sop_task(self, source_id: str, grouped_units: dict[str, list]):
+def generate_sop_task(self, source_id: str, grouped_units: dict[str, list[dict]]):
     try:
+        from src.ai.extraction.schemas import KnowledgeUnit
+
         self.update_state(state="PROGRESS", meta={"stage": "generating", "progress": 50})
-        topic_results = [generate_sop_for_topic(topic, units) for topic, units in grouped_units.items()]
+        topic_results = []
+        for topic, units in grouped_units.items():
+            parsed_units = [KnowledgeUnit.model_validate(unit) for unit in units]
+            topic_result = generate_sop_for_topic(topic, parsed_units)
+            if topic_result.get("sources"):
+                topic_result["sources"] = [source.model_dump(mode="json") for source in topic_result["sources"]]
+            topic_results.append(topic_result)
         self.update_state(state="PROGRESS", meta={"stage": "completed", "progress": 100})
         return {
             "status": "completed",

@@ -113,6 +113,34 @@ def test_grouping_clusters_publishable_by_topic():
     assert len(grouped["Payments"]) == 2
 
 
+def test_extract_repairs_malformed_json_with_second_pass():
+    from src.ai.extraction.extractor import _extract_from_chunk
+
+    chunk = {
+        "id": "pdf:src2:0",
+        "text": "On payment error, escalate to finance manager and document the case in CRM immediately.",
+        "metadata": {"source_id": "src2", "page": 2},
+    }
+
+    responses = iter(
+        [
+            """[
+{"fact":"Escalate payment errors to finance manager","topic":"Finance","confidence":0.88}
+""",
+            """[
+{"fact":"Escalate payment errors to finance manager","topic":"Finance","confidence":0.88}
+]""",
+        ]
+    )
+
+    with patch("src.ai.extraction.extractor.llm_chat", side_effect=lambda *args, **kwargs: next(responses)):
+        result = _extract_from_chunk(chunk)
+
+    assert len(result) == 1
+    assert result[0]["topic"] == "Finance"
+    assert result[0]["source_refs"][0]["page"] == 2
+
+
 def test_extract_task_reports_progress_stages():
     from src.tasks.knowledge import extract_knowledge_task
 

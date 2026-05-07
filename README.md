@@ -20,7 +20,7 @@ New employees ask questions in the bot and receive grounded answers with source 
 - Ingests Telegram JSON exports and PDF files via web admin panel
 - Performs PII anonymization before LLM/indexing stages
 - Extracts structured knowledge units and groups them by topic
-- Runs hybrid retrieval (dense + sparse) with reranking
+- Runs dense retrieval over remotely generated embeddings
 - Returns Telegram bot answers with source attribution
 - Restricts bot access with Telegram user role whitelist
 - Captures answer feedback (thumbs up/down)
@@ -35,7 +35,7 @@ flowchart LR
     B --> C["Celery workers"]
     C --> D["PII anonymization"]
     D --> E["Parsing and chunking"]
-    E --> F["Dense + sparse embeddings"]
+    E --> F["Remote NVIDIA embeddings"]
     E --> G["Knowledge extraction"]
     F --> H["Qdrant"]
     G --> I["PostgreSQL"]
@@ -79,7 +79,7 @@ This repository includes demo-data scripts so the admin panel can be evaluated w
 
 **Backend / AI:** Python 3.12, FastAPI, LangGraph, OpenAI-compatible clients  
 **Data / Infra:** PostgreSQL, Redis, Celery, Qdrant  
-**Ingestion / NLP:** Docling, Presidio, fastembed  
+**Ingestion / NLP:** pypdfium2, optional Docling fallback, Presidio, NVIDIA embeddings API  
 **Bot / UI:** python-telegram-bot, Jinja2 templates  
 **Quality:** pytest, ruff, GitHub Actions
 
@@ -107,6 +107,9 @@ Copy `.env.example` to `.env` and fill required values:
 LLM_PROVIDER=openai
 LLM_MODEL=gpt-4o-mini
 LLM_API_KEY=
+EMBEDDING_API_KEY=
+EMBEDDING_BASE_URL=https://integrate.api.nvidia.com/v1
+DENSE_MODEL_NAME=nvidia/llama-nemotron-embed-1b-v2
 
 ADMIN_PASSWORD=
 TELEGRAM_BOT_TOKEN=
@@ -120,29 +123,37 @@ QDRANT_PORT=6333
 
 `ADMIN_PASSWORD` should be a bcrypt hash (see `.env.example`).
 
-### 4. Start infrastructure
+### 4. Start everything with Docker
+
+For the full local stack, including API, Celery worker, Telegram bot container, PostgreSQL, Redis, and Qdrant:
 
 ```bash
 docker compose up -d
-mkdir -p data/uploads
 ```
 
-### 5. Apply migrations
+The `api` container waits for dependencies and runs migrations automatically on startup.
 
-```bash
-uv run alembic upgrade head
+### 5. Configure `.env` for Docker
+
+When running inside Docker Compose, set these values in `.env`:
+
+```env
+KNOWLEDGE_API_BASE_URL=http://api:8000
+QDRANT_HOST=qdrant
+REDIS_URL=redis://redis:6379/0
+DATABASE_URL=postgresql+psycopg2://vbrain:vbrain@postgres:5432/vbrain
+UPLOAD_DIR=/app/data/uploads
 ```
 
-### 6. Run services
+If `TELEGRAM_BOT_TOKEN` is empty, the `bot` container stays idle instead of crash-looping.
 
-In three terminals:
+### 6. Manual local run (without Docker app services)
 
 ```bash
-# API + admin panel
 uv run uvicorn src.api.main:app --reload --port 8000
 
-# Celery worker
-uv run celery -A src.tasks.ingest worker --loglevel=info
+# Celery worker (with macOS fork safety fix)
+OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES uv run celery -A src.tasks.celery_app worker --pool=solo --loglevel=info
 
 # Telegram bot
 uv run python -m src.bot.telegram_app
@@ -194,7 +205,7 @@ This will show realistic usage patterns in the admin panel for demonstration pur
 
 - **PII before LLM/indexing:** chat and document content is anonymized before downstream extraction or retrieval stages.
 - **Asynchronous ingestion:** parsing, transcription, extraction, and indexing run in Celery workers to keep the admin API responsive.
-- **Hybrid retrieval contract:** dense embeddings are paired with sparse vectors and reranked before answer synthesis.
+- **Remote embeddings contract:** document chunks and user queries are embedded through NVIDIA's hosted `/v1/embeddings` API, so local embedding models are not required on the workstation.
 - **Human review gate:** extracted facts land in review before publication, which keeps the bot grounded on curated knowledge instead of raw ingestion output.
 
 ---
@@ -202,6 +213,7 @@ This will show realistic usage patterns in the admin panel for demonstration pur
 ## Security and MVP constraints
 
 - **PII anonymization** is built into the ingestion pipeline (phones, emails, names are masked)
+- **spaCy model:** if `ru_core_news_md` is installed it is used for richer Russian NER; otherwise the app falls back to offline tokenization and keeps regex-based PII masking available
 - **Bot access** is restricted to whitelisted Telegram users
 - **Data sources** (MVP): Telegram JSON exports and PDF documents
 - **Language** primarily Russian, configured in prompts and policies

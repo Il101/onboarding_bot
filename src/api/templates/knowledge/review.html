@@ -148,12 +148,11 @@
             <form id="edit-form"
                   @submit.prevent="
                       const id = document.getElementById('edit-item-id').value;
-                      document.getElementById('edit-form').setAttribute('hx-put', '/api/admin/knowledge/' + id);
-                      htmx.process(document.getElementById('edit-form'));
-                      htmx.trigger(document.getElementById('edit-form'), 'submit');
-                  "
-                  hx-target="#edit-result"
-                  hx-swap="innerHTML">
+                      htmx.ajax('PUT', '/api/admin/knowledge/' + id, {
+                          source: '#edit-form',
+                          target: '#edit-result'
+                      });
+                  ">
                 <input type="hidden" id="edit-item-id" name="item_id">
                 <textarea id="edit-fact"
                           name="fact"

@@ -1,4 +1,71 @@
 services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["/app/scripts/docker/start-api.sh"]
+    env_file:
+      - .env
+    environment:
+      KNOWLEDGE_API_BASE_URL: http://api:8000
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+psycopg2://vbrain:vbrain@postgres:5432/vbrain
+      UPLOAD_DIR: /app/data/uploads
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+    ports:
+      - "8000:8000"
+    volumes:
+      - app_uploads:/app/data/uploads
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["/app/scripts/docker/start-worker.sh"]
+    env_file:
+      - .env
+    environment:
+      KNOWLEDGE_API_BASE_URL: http://api:8000
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+psycopg2://vbrain:vbrain@postgres:5432/vbrain
+      UPLOAD_DIR: /app/data/uploads
+    depends_on:
+      - api
+      - postgres
+      - redis
+      - qdrant
+    volumes:
+      - app_uploads:/app/data/uploads
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["/app/scripts/docker/start-bot.sh"]
+    env_file:
+      - .env
+    environment:
+      KNOWLEDGE_API_BASE_URL: http://api:8000
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+psycopg2://vbrain:vbrain@postgres:5432/vbrain
+      UPLOAD_DIR: /app/data/uploads
+    depends_on:
+      - api
+      - postgres
+      - redis
+      - qdrant
+    volumes:
+      - app_uploads:/app/data/uploads
+
   qdrant:
     image: qdrant/qdrant:latest
     ports:
@@ -26,6 +93,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
 volumes:
+  app_uploads:
   qdrant_storage:
   redis_data:
   postgres_data:

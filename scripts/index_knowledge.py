@@ -29,12 +29,7 @@ def create_qdrant_collection(client: QdrantClient, collection_name: str = "knowl
         logger.info(f"Collection '{collection_name}' already exists")
         return
 
-    logger.info(f"Creating collection '{collection_name}'...")
-    client.create_collection(
-        collection_name=collection_name,
-        vectors_config=VectorParams(size=1024, distance=Distance.COSINE),
-    )
-    logger.info(f"Collection '{collection_name}' created successfully")
+    logger.info("Collection '%s' will be created on first embed with the correct dimension", collection_name)
 
 
 def index_knowledge_items(db: Session, client: QdrantClient, collection_name: str = "knowledge") -> int:
@@ -59,10 +54,16 @@ def index_knowledge_items(db: Session, client: QdrantClient, collection_name: st
 
     # Prepare points for Qdrant
     points = []
+    if not client.collection_exists(collection_name) and dense_vectors:
+        client.create_collection(
+            collection_name=collection_name,
+            vectors_config=VectorParams(size=len(dense_vectors[0]), distance=Distance.COSINE),
+        )
+
     for item, vec in zip(items, dense_vectors):
         point = PointStruct(
             id=item.id,
-            vector=vec,
+            vector=list(vec),
             payload={
                 "topic": item.topic,
                 "fact": item.fact,
@@ -97,7 +98,7 @@ def verify_indexing(db: Session, client: QdrantClient, collection_name: str = "k
     # Test search
     logger.info("\nTesting search with sample query...")
     embedder = Embedder()
-    query_vec = embedder.embed_batch(["онбординг"])[0][0]
+    query_vec = embedder.embed_batch(["онбординг"], input_type="query")[0][0]
 
     results = client.query_points(
         collection_name=collection_name,

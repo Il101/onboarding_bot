@@ -31,11 +31,12 @@ class HybridRetriever:
             return []
 
         try:
-            dense_vectors, _ = self._get_embedder().embed_batch([query])
-            query_vector = dense_vectors[0].tolist()
+            dense_vectors, _ = self._get_embedder().embed_batch([query], input_type="query")
+            query_vector = list(dense_vectors[0])
             result = self.index.client.query_points(
                 collection_name=self.index.COLLECTION_NAME,
                 query=query_vector,
+                using="dense",
                 limit=settings.rag_hybrid_top_k,
                 with_payload=True,
             )
@@ -43,6 +44,10 @@ class HybridRetriever:
             candidates_out = []
             for point in points:
                 payload = point.payload or {}
+                timestamp = payload.get("timestamp") or payload.get("date_range")
+                page = payload.get("page")
+                if page is None:
+                    page = payload.get("chunk_index")
 
                 # Accept either format: old (text/source_id/timestamp/page) or new (topic/fact/confidence/source_refs)
                 text = payload.get("text") or payload.get("fact", "")
@@ -58,8 +63,8 @@ class HybridRetriever:
                             "fact": payload.get("fact"),
                             "confidence": payload.get("confidence"),
                             "source_id": payload.get("source_id") or (payload.get("source_refs", [None])[0] if payload.get("source_refs") else None),
-                            "timestamp": payload.get("timestamp"),
-                            "page": payload.get("page"),
+                            "timestamp": timestamp,
+                            "page": page,
                         },
                     }
                 )

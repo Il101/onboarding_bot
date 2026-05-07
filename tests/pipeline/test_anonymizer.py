@@ -1,47 +1,27 @@
-from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
-from presidio_analyzer.nlp_engine import NlpEngineProvider
-
 from src.pipeline.anonymizer.engine import anonymize_text, create_analyzer, create_anonymizer
-from src.pipeline.anonymizer.recognizers import RussianINNRecognizer, RussianPhoneRecognizer, RussianSNILSRecognizer
 from src.pipeline.anonymizer.token_mapping import TokenMapper
 
 
-def _build_analyzer() -> AnalyzerEngine:
-    configuration = {
-        "nlp_engine_name": "spacy",
-        "models": [{"lang_code": "ru", "model_name": "ru_core_news_md"}],
-    }
-    provider = NlpEngineProvider(nlp_configuration=configuration)
-    nlp_engine = provider.create_engine()
-
-    registry = RecognizerRegistry(supported_languages=["ru"])
-    registry.load_predefined_recognizers(languages=["ru"])
-    registry.add_recognizer(RussianPhoneRecognizer())
-    registry.add_recognizer(RussianINNRecognizer())
-    registry.add_recognizer(RussianSNILSRecognizer())
-    return AnalyzerEngine(registry=registry, nlp_engine=nlp_engine, supported_languages=["ru"])
-
-
 def test_russian_phone_intl_format():
-    analyzer = _build_analyzer()
+    analyzer = create_analyzer()
     results = analyzer.analyze(text="Call +7(903)123-45-67", language="ru")
     assert any(r.entity_type == "PHONE_NUMBER" for r in results)
 
 
 def test_russian_phone_8_format():
-    analyzer = _build_analyzer()
+    analyzer = create_analyzer()
     results = analyzer.analyze(text="Number 89031234567", language="ru")
     assert any(r.entity_type == "PHONE_NUMBER" for r in results)
 
 
 def test_inn_detected():
-    analyzer = _build_analyzer()
+    analyzer = create_analyzer()
     results = analyzer.analyze(text="Tax ID 7707083893", language="ru")
     assert any(r.entity_type == "RUSSIAN_INN" for r in results)
 
 
 def test_snils_detected():
-    analyzer = _build_analyzer()
+    analyzer = create_analyzer()
     results = analyzer.analyze(text="SNILS 123-456-789 01", language="ru")
     assert any(r.entity_type == "RUSSIAN_SNILS" for r in results)
 

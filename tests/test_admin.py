@@ -369,7 +369,8 @@ def test_knowledge_approve_changes_status(admin_client, db_session):
 
     item = _make_knowledge_item(1, status=KS.PENDING)
     db_session.query.return_value.filter.return_value.all.return_value = [item]
-    response = admin_client.post("/api/admin/knowledge/approve", data={"item_ids": [1]})
+    with patch("src.pipeline.indexer.knowledge_writer.index_knowledge_units", return_value=1):
+        response = admin_client.post("/api/admin/knowledge/approve", data={"item_ids": [1]})
     assert response.status_code == 200
     assert "published" in response.text.lower()
 

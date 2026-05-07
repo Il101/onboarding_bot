@@ -17,6 +17,7 @@ class SourceRef(BaseModel):
 
 
 class KnowledgeUnit(BaseModel):
+    db_id: int | None = None
     fact: str = Field(min_length=1)
     topic: str = Field(min_length=1)
     source_refs: list[SourceRef] = Field(min_length=1)

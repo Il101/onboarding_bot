@@ -28,6 +28,57 @@ Rules:
 - Return strict JSON array only, no commentary
 """
 
+_EXTRACTION_REPAIR_PROMPT = """\
+You repair malformed JSON produced by another model.
+
+Return a strict JSON array only.
+Do not add commentary.
+Do not wrap in markdown fences.
+If the content cannot be repaired into a valid array of objects, return [].
+"""
+
+
+def _clean_json_text(response: str) -> str:
+    return response.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+
+
+def _try_parse_json_array(response: str) -> list[dict] | None:
+    cleaned = _clean_json_text(response)
+    try:
+        parsed = json.loads(cleaned)
+        return parsed if isinstance(parsed, list) else None
+    except json.JSONDecodeError:
+        pass
+
+    start = cleaned.find("[")
+    end = cleaned.rfind("]")
+    if start != -1 and end != -1 and end > start:
+        candidate = cleaned[start : end + 1]
+        try:
+            parsed = json.loads(candidate)
+            return parsed if isinstance(parsed, list) else None
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
+def _repair_json_array(response: str, source_id: str) -> list[dict]:
+    try:
+        repaired = llm_chat(
+            messages=[
+                {"role": "system", "content": _EXTRACTION_REPAIR_PROMPT},
+                {"role": "user", "content": response},
+            ],
+            temperature=0.0,
+            max_tokens=1200,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("LLM extraction repair failed for source %s: %s", source_id, exc)
+        return []
+
+    repaired_units = _try_parse_json_array(repaired)
+    return repaired_units or []
+
 
 def _extract_from_chunk(chunk: dict) -> list[dict]:
     """Call LLM to extract knowledge units from a single chunk."""
@@ -37,7 +88,9 @@ def _extract_from_chunk(chunk: dict) -> list[dict]:
 
     source_id = chunk.get("metadata", {}).get("source_id", "unknown")
     timestamp = chunk.get("metadata", {}).get("date_range") or chunk.get("metadata", {}).get("timestamp")
-    page = chunk.get("metadata", {}).get("chunk_index")
+    page = chunk.get("metadata", {}).get("page")
+    if page is None:
+        page = chunk.get("metadata", {}).get("chunk_index")
 
     try:
         response = llm_chat(
@@ -48,10 +101,10 @@ def _extract_from_chunk(chunk: dict) -> list[dict]:
             temperature=0.1,
             max_tokens=1000,
         )
-        # Strip markdown code fences if present
-        cleaned = response.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        raw_units: list[dict] = json.loads(cleaned)
-    except (json.JSONDecodeError, Exception) as exc:
+        raw_units = _try_parse_json_array(response)
+        if raw_units is None:
+            raw_units = _repair_json_array(response, source_id)
+    except Exception as exc:
         logger.warning("LLM extraction failed for source %s: %s", source_id, exc)
         return []
 

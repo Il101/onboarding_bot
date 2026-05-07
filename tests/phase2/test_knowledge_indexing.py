@@ -44,10 +44,10 @@ def test_index_writer_maps_units_to_qdrant_points_payload_shape():
             return self._values
 
     class _FakeEmbedder:
-        def embed_batch(self, texts):
+        def embed_batch(self, texts, *, input_type="passage"):
             return (
                 [_DenseVector([0.1, 0.2]) for _ in texts],
-                [SimpleNamespace(indices=[1], values=[0.5]) for _ in texts],
+                None,
             )
 
     store = _FakeStore()
@@ -71,10 +71,10 @@ def test_writer_uses_knowledge_collection_contract_and_locator_metadata():
             return self._values
 
     class _FakeEmbedder:
-        def embed_batch(self, texts):
+        def embed_batch(self, texts, *, input_type="passage"):
             return (
                 [_DenseVector([0.1, 0.2]) for _ in texts],
-                [SimpleNamespace(indices=[1], values=[0.5]) for _ in texts],
+                None,
             )
 
     store = _FakeStore()

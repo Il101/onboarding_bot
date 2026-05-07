@@ -341,11 +341,46 @@ async def approve_knowledge(
     try:
         items = db.query(KnowledgeItem).filter(KnowledgeItem.id.in_(item_ids)).all()
         count = 0
+        import json
+
+        from src.ai.extraction.schemas import KnowledgeUnit, SourceRef
+        from src.pipeline.indexer.knowledge_writer import index_knowledge_units
+
+        units_to_index = []
         for item in items:
             item.status = KnowledgeStatus.PUBLISHED
             item.updated_at = datetime.now(UTC)
             count += 1
+
+            try:
+                refs_data = json.loads(item.source_refs)
+                refs = [SourceRef(**ref) for ref in refs_data]
+            except Exception:
+                refs = []
+
+            if not refs:
+                refs = [
+                    SourceRef(
+                        source_id="unknown",
+                        excerpt=item.fact[:200],
+                        timestamp="1970-01-01T00:00:00",
+                        page=None,
+                    )
+                ]
+
+            unit = KnowledgeUnit(
+                db_id=item.id,
+                fact=item.fact,
+                topic=item.topic,
+                confidence=item.confidence,
+                source_refs=refs
+            )
+            units_to_index.append(unit)
+
         db.commit()
+
+        if units_to_index:
+            index_knowledge_units(units_to_index)
         return HTMLResponse(
             content=f'<div class="bg-green-50 text-green-700 px-4 py-3 rounded-lg text-sm">'
             f'<i class="ti ti-check mr-1"></i> {count} knowledge items published</div>',
@@ -393,8 +428,23 @@ async def delete_knowledge(item_id: int, db: Session = Depends(get_db_session)):
             content='<div class="bg-red-50 text-red-700 p-3 rounded">Knowledge item not found</div>',
             status_code=404,
         )
+    was_published = item.status == KnowledgeStatus.PUBLISHED
     db.delete(item)
     db.commit()
+
+    if was_published:
+        from qdrant_client import QdrantClient
+
+        from src.core.config import settings
+        from src.pipeline.indexer.qdrant_store import QdrantStore
+        store = QdrantStore(QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port))
+        try:
+            store.client.delete(
+                collection_name=store.COLLECTION_NAME,
+                points_selector=[item_id]
+            )
+        except Exception:
+            pass
     return HTMLResponse(content='<div class="bg-green-50 text-green-700 p-3 rounded">Knowledge item deleted</div>')
 
 
@@ -414,6 +464,28 @@ async def edit_knowledge(
     item.fact = fact
     item.updated_at = datetime.now(UTC)
     db.commit()
+
+    if item.status == KnowledgeStatus.PUBLISHED:
+        import json
+
+        from src.ai.extraction.schemas import KnowledgeUnit, SourceRef
+        from src.pipeline.indexer.knowledge_writer import index_knowledge_units
+
+        try:
+            refs_data = json.loads(item.source_refs)
+            refs = [SourceRef(**ref) for ref in refs_data]
+        except Exception:
+            refs = []
+
+        unit = KnowledgeUnit(
+            db_id=item.id,
+            fact=item.fact,
+            topic=item.topic,
+            confidence=item.confidence,
+            source_refs=refs
+        )
+        index_knowledge_units([unit])
+
     return templates.TemplateResponse(
         request,
         "knowledge/_row.html",
@@ -440,11 +512,8 @@ async def delete_source(source_id: str, db: Session = Depends(get_db_session)):
 @router.get("/users", response_class=HTMLResponse)
 async def users_page(request: Request, db: Session = Depends(get_db_session)):
     users = db.query(TelegramUser).order_by(TelegramUser.created_at.desc()).all()
-    return templates.TemplateResponse(
-        request,
-        "users/manage.html",
-        {"users": users},
-    )
+    template_name = "users/_table.html" if request.headers.get("HX-Request") == "true" else "users/manage.html"
+    return templates.TemplateResponse(request, template_name, {"users": users})
 
 
 @router.post("/users", response_class=HTMLResponse)
