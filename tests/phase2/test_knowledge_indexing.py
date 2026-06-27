@@ -1,6 +1,3 @@
-from types import SimpleNamespace
-
-
 class _FakeStore:
     COLLECTION_NAME = "knowledge"
 
