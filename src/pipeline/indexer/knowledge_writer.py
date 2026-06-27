@@ -39,13 +39,13 @@ def index_knowledge_units(
     chunks: list[dict] = []
     for idx, unit in enumerate(units):
         ref = unit.source_refs[0] if unit.source_refs else None
-        
+
         if unit.db_id is not None:
             chunk_id = unit.db_id
         else:
             # Fallback for old scripts that don't have db_id
             chunk_id = str(uuid.uuid5(uuid.NAMESPACE_OID, f"{unit.topic}:{unit.fact}"))
-            
+
         chunks.append(
             {
                 "id": chunk_id,

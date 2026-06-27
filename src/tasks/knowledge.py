@@ -36,9 +36,10 @@ def extract_knowledge_task(
         publishable = result["publishable"]
         review_needed = result["review_needed"]
 
+        import json
+
         from src.api.deps import SessionLocal
         from src.models.knowledge_item import KnowledgeItem, KnowledgeStatus
-        import json
 
         db = SessionLocal()
         try:
